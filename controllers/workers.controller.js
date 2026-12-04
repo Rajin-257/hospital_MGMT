@@ -1,0 +1,373 @@
+import fs from 'fs';
+import { Op } from 'sequelize';
+import {
+  sequelize,
+  Worker,
+  Agency,
+  Hospital,
+  MedicalReport,
+  ReportStatusHistory,
+} from '../models/index.js';
+import {
+  decryptPassport,
+  encryptPassport,
+  passportLookupHash,
+} from '../config/security.js';
+import { forbidden, notFound } from '../utils/errors.js';
+import { writeAudit } from '../utils/audit.js';
+import {
+  parseDayEnd,
+  parseDayStart,
+  formatDate,
+  formatDateTime,
+  todayInputValue,
+  statusLabel,
+  attendLabel,
+} from '../utils/dates.js';
+import { fileTypeFromFile } from 'file-type';
+import { AppError } from '../utils/errors.js';
+
+async function nextWorkerCode(hospitalId, transaction) {
+  const count = await Worker.count({ where: { hospitalId }, transaction });
+  return `W${String(count + 1).padStart(5, '0')}`;
+}
+
+async function loadAgencies(hospitalId) {
+  return Agency.findAll({
+    where: {
+      status: 'ACTIVE',
+      [Op.or]: [{ hospitalId }, { hospitalId: null }],
+    },
+    attributes: ['id', 'name'],
+    order: [['name', 'ASC']],
+  });
+}
+
+function mapWorkerRow(w, index) {
+  const passport = decryptPassport(w.passportEncrypted);
+  const report = w.reports?.[0] || null;
+  return {
+    id: w.id,
+    sl: index + 1,
+    workerCode: w.workerCode,
+    name: w.name,
+    entryDate: formatDate(w.entryDate),
+    attend: w.attend,
+    attendLabel: attendLabel(w.attend),
+    passportNumber: passport,
+    agencyName: w.agency?.name || '—',
+    reportsCount: w.reports?.length || 0,
+    latestStatus: report?.status || null,
+    latestStatusLabel: statusLabel(report?.status),
+    latestUploadedAt: formatDateTime(report?.uploadedAt),
+  };
+}
+
+export async function list(req, res) {
+  if (!req.user.hospitalId) throw forbidden('Hospital context required');
+
+  const filters = {
+    agencyId: String(req.query.agencyId || ''),
+    dateFrom: String(req.query.dateFrom || ''),
+    dateTo: String(req.query.dateTo || ''),
+    status: String(req.query.status || ''),
+    passport: String(req.query.passport || '').trim(),
+  };
+
+  const where = { hospitalId: req.user.hospitalId };
+  if (filters.agencyId) where.agencyId = filters.agencyId;
+  if (filters.passport) where.passportLookupHash = passportLookupHash(filters.passport);
+
+  const gte = parseDayStart(filters.dateFrom);
+  const lte = parseDayEnd(filters.dateTo);
+  if (gte || lte) {
+    where.entryDate = {
+      ...(gte ? { [Op.gte]: gte.toISOString().slice(0, 10) } : {}),
+      ...(lte ? { [Op.lte]: lte.toISOString().slice(0, 10) } : {}),
+    };
+  }
+
+  const workers = await Worker.findAll({
+    where,
+    include: [
+      { model: Agency, as: 'agency' },
+      { model: Hospital, as: 'hospital' },
+      {
+        model: MedicalReport,
+        as: 'reports',
+        separate: true,
+        limit: 1,
+        order: [['uploaded_at', 'DESC']],
+      },
+    ],
+    order: [
+      ['entry_date', 'DESC'],
+      ['created_at', 'DESC'],
+    ],
+  });
+
+  let filtered = workers;
+  if (filters.status === 'NO_REPORT') {
+    filtered = workers.filter((w) => !w.reports?.[0]);
+  } else if (filters.status) {
+    filtered = workers.filter((w) => w.reports?.[0]?.status === filters.status);
+  }
+
+  const agencies = await loadAgencies(req.user.hospitalId);
+
+  res.render('pages/hospital/workers', {
+    title: 'Workers',
+    layout: 'layouts/app',
+    items: filtered.map((w, i) => mapWorkerRow(w, i)),
+    agencies,
+    filters,
+    emptyMessage: filtered.length === 0 ? 'No worker found' : null,
+    showForm: req.query.create === '1' || Boolean(req.session.formData),
+    form: req.session.formData || {
+      name: '',
+      passportNumber: '',
+      agencyId: '',
+      entryDate: todayInputValue(),
+    },
+  });
+  delete req.session.formData;
+}
+
+export async function create(req, res) {
+  if (!req.user.hospitalId) throw forbidden('Hospital context required');
+
+  const payload = {
+    name: String(req.body.name || '').trim(),
+    passportNumber: String(req.body.passportNumber || '').trim(),
+    agencyId: String(req.body.agencyId || '').trim(),
+    entryDate: String(req.body.entryDate || todayInputValue()),
+  };
+
+  const fail = (message) => {
+    req.session.formData = payload;
+    res.flash('error', message);
+    return res.redirect('/app/workers?create=1');
+  };
+
+  if (!payload.name || !payload.passportNumber || !payload.agencyId) {
+    return fail('Name, passport and agency are required');
+  }
+
+  const agency = await Agency.findOne({
+    where: {
+      id: payload.agencyId,
+      status: 'ACTIVE',
+      [Op.or]: [{ hospitalId: req.user.hospitalId }, { hospitalId: null }],
+    },
+  });
+  if (!agency) return fail('Agency not found for this hospital');
+
+  if (!agency.hospitalId) {
+    await agency.update({ hospitalId: req.user.hospitalId });
+  }
+
+  const lookup = passportLookupHash(payload.passportNumber);
+  const existing = await Worker.findOne({
+    where: {
+      hospitalId: req.user.hospitalId,
+      passportLookupHash: lookup,
+    },
+  });
+  if (existing) return fail('Worker with this passport already registered at this hospital');
+
+  const entryDate = parseDayStart(payload.entryDate) || new Date();
+
+  const worker = await sequelize.transaction(async (t) => {
+    const workerCode = await nextWorkerCode(req.user.hospitalId, t);
+    return Worker.create(
+      {
+        name: payload.name,
+        hospitalId: req.user.hospitalId,
+        agencyId: payload.agencyId,
+        workerCode,
+        entryDate: entryDate.toISOString().slice(0, 10),
+        attend: 'PENDING',
+        passportEncrypted: encryptPassport(payload.passportNumber),
+        passportLookupHash: lookup,
+        createdById: req.user.id,
+      },
+      { transaction: t }
+    );
+  });
+
+  await writeAudit({
+    userId: req.user.id,
+    action: 'WORKER_REGISTERED',
+    entityType: 'worker',
+    entityId: worker.id,
+    metadata: {
+      hospitalId: req.user.hospitalId,
+      agencyId: payload.agencyId,
+      workerCode: worker.workerCode,
+    },
+    ipAddress: req.ip,
+  });
+
+  res.flash('success', 'Worker registered');
+  return res.redirect('/app/workers');
+}
+
+export async function show(req, res) {
+  if (!req.user.hospitalId) throw forbidden('Hospital context required');
+
+  const worker = await Worker.findOne({
+    where: { id: req.params.id, hospitalId: req.user.hospitalId },
+    include: [
+      { model: Agency, as: 'agency' },
+      { model: Hospital, as: 'hospital' },
+      {
+        model: MedicalReport,
+        as: 'reports',
+        separate: true,
+        order: [['uploaded_at', 'DESC']],
+      },
+    ],
+  });
+  if (!worker) throw notFound('Worker not found');
+
+  const passport = decryptPassport(worker.passportEncrypted);
+
+  res.render('pages/hospital/worker-detail', {
+    title: worker.name,
+    layout: 'layouts/app',
+    worker: {
+      id: worker.id,
+      workerCode: worker.workerCode,
+      name: worker.name,
+      entryDate: formatDate(worker.entryDate),
+      attend: worker.attend,
+      attendLabel: attendLabel(worker.attend),
+      passportNumber: passport,
+      agencyName: worker.agency?.name || '—',
+      hospitalName: worker.hospital?.name || '—',
+      createdAt: formatDateTime(worker.createdAt),
+      reports: (worker.reports || []).map((r) => ({
+        id: r.id,
+        status: r.status,
+        statusLabel: statusLabel(r.status),
+        details: r.details,
+        originalFilename: r.originalFilename,
+        uploadedAt: formatDateTime(r.uploadedAt),
+        fileSize: r.fileSize,
+      })),
+    },
+  });
+}
+
+export async function updateAttend(req, res) {
+  if (!req.user.hospitalId) throw forbidden('Hospital context required');
+
+  const attend = String(req.body.attend || '').toUpperCase();
+  if (!['PENDING', 'YES', 'NO'].includes(attend)) {
+    res.flash('error', 'Invalid attend value');
+    return res.redirect(`/app/workers/${req.params.id}`);
+  }
+
+  const worker = await Worker.findOne({
+    where: { id: req.params.id, hospitalId: req.user.hospitalId },
+  });
+  if (!worker) throw notFound('Worker not found');
+
+  await worker.update({ attend });
+
+  await writeAudit({
+    userId: req.user.id,
+    action: 'WORKER_ATTEND_UPDATED',
+    entityType: 'worker',
+    entityId: worker.id,
+    metadata: { attend },
+    ipAddress: req.ip,
+  });
+
+  res.flash('success', 'Attend updated');
+  return res.redirect(`/app/workers/${worker.id}`);
+}
+
+export async function uploadReport(req, res) {
+  if (!req.user.hospitalId) throw forbidden('Hospital context required');
+  if (!req.file) {
+    res.flash('error', 'PDF report is required');
+    return res.redirect(`/app/workers/${req.params.id}`);
+  }
+
+  try {
+    const detected = await fileTypeFromFile(req.file.path);
+    if (!detected || detected.mime !== 'application/pdf') {
+      fs.unlink(req.file.path, () => {});
+      res.flash('error', 'Invalid PDF file content');
+      return res.redirect(`/app/workers/${req.params.id}`);
+    }
+  } catch (err) {
+    fs.unlink(req.file.path, () => {});
+    throw err;
+  }
+
+  const worker = await Worker.findOne({
+    where: { id: req.params.id, hospitalId: req.user.hospitalId },
+  });
+  if (!worker) {
+    fs.unlink(req.file.path, () => {});
+    throw notFound('Worker not found');
+  }
+
+  const status = String(req.body.status || 'PENDING').toUpperCase();
+  if (!['PENDING', 'FIT', 'UNFIT', 'FAILED_UP'].includes(status)) {
+    fs.unlink(req.file.path, () => {});
+    throw new AppError('Invalid status', 400, 'INVALID_STATUS');
+  }
+
+  const details = String(req.body.details || '').trim() || null;
+
+  try {
+    const report = await sequelize.transaction(async (t) => {
+      const created = await MedicalReport.create(
+        {
+          workerId: worker.id,
+          hospitalId: req.user.hospitalId,
+          filePath: req.file.path,
+          originalFilename: req.file.originalname,
+          mimeType: 'application/pdf',
+          fileSize: req.file.size,
+          details,
+          status,
+          uploadedById: req.user.id,
+        },
+        { transaction: t }
+      );
+
+      await ReportStatusHistory.create(
+        {
+          reportId: created.id,
+          previousStatus: null,
+          newStatus: status,
+          changedById: req.user.id,
+          changeReason: 'Initial upload',
+        },
+        { transaction: t }
+      );
+
+      return created;
+    });
+
+    await writeAudit({
+      userId: req.user.id,
+      action: 'REPORT_UPLOADED',
+      entityType: 'medical_report',
+      entityId: report.id,
+      metadata: { workerId: worker.id, status },
+      ipAddress: req.ip,
+    });
+
+    res.flash('success', 'Report uploaded');
+    return res.redirect(`/app/workers/${worker.id}`);
+  } catch (err) {
+    fs.unlink(req.file.path, () => {});
+    throw err;
+  }
+}
+

@@ -1,0 +1,44 @@
+<div class="login-grid">
+  <aside class="login-aside">
+    <img src="https://images.unsplash.com/photo-1586773860418-d37222d8fce3?auto=format&fit=crop&w=1400&q=80" alt="" />
+    <div class="login-aside-overlay"></div>
+    <div class="login-aside-copy">
+      <%- include('../../partials/brand', { brandLight: true, brandHref: '/' }) %>
+      <p class="soft" style="margin-top:1rem;max-width:22rem;color:rgba(255,255,255,0.7);">
+        Secure access for hospitals, agencies, and administrators.
+      </p>
+    </div>
+  </aside>
+
+  <div class="login-panel">
+    <div class="login-panel-inner">
+      <div class="lg-only-hide">
+        <%- include('../../partials/brand', { brandHref: '/' }) %>
+      </div>
+      <h1>Sign in</h1>
+      <p class="soft">Use the credentials assigned to your organization.</p>
+
+      <form class="stack mt-6" method="post" action="/login">
+        <%- include('../../partials/csrf') %>
+        <%- include('../../partials/flash') %>
+        <div class="field">
+          <label for="username">Username</label>
+          <input class="input" id="username" name="username" autocomplete="username" required />
+        </div>
+        <div class="field">
+          <label for="password">Password</label>
+          <input class="input" id="password" name="password" type="password" autocomplete="current-password" required />
+        </div>
+        <button class="btn btn-brand btn-block" type="submit">Continue</button>
+      </form>
+
+      <p class="text-sm muted mt-6">
+        Looking for a report?
+        <a class="link" href="/">Find Report</a>
+      </p>
+    </div>
+  </div>
+</div>
+<style>
+  @media (min-width: 1024px) { .lg-only-hide { display: none; } }
+</style>

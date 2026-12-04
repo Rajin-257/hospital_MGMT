@@ -1,0 +1,88 @@
+<div class="page-shell">
+  <div class="page-header">
+    <div>
+      <h1>Agencies</h1>
+      <p>Create and manage agency accounts</p>
+    </div>
+    <a class="btn btn-brand" href="/app/agencies?create=1">Create agency</a>
+  </div>
+  <%- include('../../partials/flash') %>
+
+  <% if (showForm) { %>
+    <div class="modal-card mb-4">
+      <h2>Create agency</h2>
+      <p class="subtitle">New agency login account</p>
+      <form class="form-grid cols-2" method="post" action="/app/agencies">
+        <%- include('../../partials/csrf') %>
+        <div class="field">
+          <label>Agency Name</label>
+          <input class="input" name="name" value="<%= form && form.name || '' %>" required />
+        </div>
+        <div class="field">
+          <label>Hospital (optional)</label>
+          <select class="select" name="hospitalId">
+            <option value="">Unassigned</option>
+            <% hospitals.forEach(function(h) { %>
+              <option value="<%= h.id %>" <%= form && form.hospitalId === h.id ? 'selected' : '' %>><%= h.name %></option>
+            <% }) %>
+          </select>
+        </div>
+        <div class="field">
+          <label>Username</label>
+          <input class="input" name="username" value="<%= form && form.username || '' %>" required />
+        </div>
+        <div class="field">
+          <label>Email</label>
+          <input class="input" name="email" type="email" value="<%= form && form.email || '' %>" />
+        </div>
+        <div class="field">
+          <label>Mobile</label>
+          <input class="input" name="mobile" value="<%= form && form.mobile || '' %>" />
+        </div>
+        <div class="field">
+          <label>Password</label>
+          <input class="input" name="password" type="password" required />
+        </div>
+        <div class="field">
+          <label>Confirm Password</label>
+          <input class="input" name="confirmPassword" type="password" required />
+        </div>
+        <div class="form-actions">
+          <a class="btn btn-secondary" href="/app/agencies">Cancel</a>
+          <button class="btn btn-brand" type="submit">Create</button>
+        </div>
+      </form>
+    </div>
+  <% } %>
+
+  <div class="panel flush">
+    <div class="table-wrap">
+      <% if (!items.length) { %>
+        <div class="empty">No agencies yet</div>
+      <% } else { %>
+        <table class="data">
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Username</th>
+              <th>Workers</th>
+              <th>Status</th>
+              <th>Created</th>
+            </tr>
+          </thead>
+          <tbody>
+            <% items.forEach(function(a) { %>
+              <tr>
+                <td><%= a.name %></td>
+                <td><%= a.username || '—' %></td>
+                <td><%= a.workersCount %></td>
+                <td><%= a.status %></td>
+                <td><%= a.createdAt %></td>
+              </tr>
+            <% }) %>
+          </tbody>
+        </table>
+      <% } %>
+    </div>
+  </div>
+</div>

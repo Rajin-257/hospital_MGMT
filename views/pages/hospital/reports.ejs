@@ -1,0 +1,106 @@
+<div class="page-shell">
+  <div class="page-header">
+    <div>
+      <h1>Reports</h1>
+      <p>Hospital medical report overview</p>
+    </div>
+  </div>
+  <%- include('../../partials/flash') %>
+
+  <div class="stats mb-4">
+    <div class="stat-card"><div class="label">Workers</div><div class="value"><%= summary.totalWorker %></div></div>
+    <div class="stat-card ok"><div class="label">Fit</div><div class="value"><%= summary.totalFit %></div></div>
+    <div class="stat-card bad"><div class="label">Unfit</div><div class="value"><%= summary.totalUnfit %></div></div>
+    <div class="stat-card warn"><div class="label">Held Up</div><div class="value"><%= summary.totalHeldUp %></div></div>
+  </div>
+
+  <div class="panel mb-4">
+    <form class="form-grid cols-5" method="get" action="/app/reports">
+      <div class="field">
+        <label>Passport</label>
+        <input class="input" name="passport" value="<%= filters.passport || '' %>" />
+      </div>
+      <div class="field">
+        <label>Agency</label>
+        <select class="select" name="agencyId">
+          <option value="">All agencies</option>
+          <% agencies.forEach(function(a) { %>
+            <option value="<%= a.id %>" <%= filters.agencyId === a.id ? 'selected' : '' %>><%= a.name %></option>
+          <% }) %>
+        </select>
+      </div>
+      <div class="field">
+        <label>Status</label>
+        <select class="select" name="status">
+          <option value="">All</option>
+          <option value="FIT" <%= filters.status === 'FIT' ? 'selected' : '' %>>FIT</option>
+          <option value="UNFIT" <%= filters.status === 'UNFIT' ? 'selected' : '' %>>UNFIT</option>
+          <option value="FAILED_UP" <%= filters.status === 'FAILED_UP' ? 'selected' : '' %>>HELD UP</option>
+          <option value="NO_REPORT" <%= filters.status === 'NO_REPORT' ? 'selected' : '' %>>No Report</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>From Date</label>
+        <input class="input" type="date" name="dateFrom" value="<%= filters.dateFrom || '' %>" />
+      </div>
+      <div class="field">
+        <label>To Date</label>
+        <input class="input" type="date" name="dateTo" value="<%= filters.dateTo || '' %>" />
+      </div>
+      <div class="form-actions">
+        <button class="btn btn-brand" type="submit">Filter</button>
+        <a class="btn btn-secondary" href="/app/reports">Clear</a>
+      </div>
+    </form>
+  </div>
+
+  <div class="panel flush">
+    <div class="table-wrap">
+      <% if (!items.length) { %>
+        <div class="empty"><%= emptyMessage || 'No report found' %></div>
+      <% } else { %>
+        <table class="data">
+          <thead>
+            <tr>
+              <th>SL</th>
+              <th>Date</th>
+              <th>Worker</th>
+              <th>Passport</th>
+              <th>Agency</th>
+              <th>Status</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            <% items.forEach(function(row) { %>
+              <tr>
+                <td><%= row.sl %></td>
+                <td><%= row.entryDate %></td>
+                <td>
+                  <%= row.workerName %>
+                  <div class="muted text-sm"><%= row.workerCode %></div>
+                </td>
+                <td><%= row.passportNumber %></td>
+                <td><%= row.agencyName %></td>
+                <td>
+                  <% if (row.noReport) { %>
+                    <span class="badge">No report</span>
+                  <% } else { %>
+                    <span class="badge <%= String(row.status || '').toLowerCase() %>"><%= row.statusLabel %></span>
+                  <% } %>
+                </td>
+                <td>
+                  <% if (row.reportId) { %>
+                    <a class="link" href="/app/reports/<%= row.reportId %>/file" target="_blank">View</a>
+                  <% } else { %>
+                    <span class="muted">—</span>
+                  <% } %>
+                </td>
+              </tr>
+            <% }) %>
+          </tbody>
+        </table>
+      <% } %>
+    </div>
+  </div>
+</div>

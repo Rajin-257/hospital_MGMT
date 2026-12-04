@@ -1,21 +1,40 @@
-import { PrismaClient } from '@prisma/client';
+import { Sequelize } from 'sequelize';
+import { env } from './environment.js';
 import { logger } from './logger.js';
 
-export const prisma = new PrismaClient({
-  log: [
-    { emit: 'event', level: 'error' },
-    { emit: 'event', level: 'warn' },
-  ],
+function dbConfigFromUrl(databaseUrl) {
+  const url = new URL(databaseUrl);
+  return {
+    database: url.pathname.replace(/^\//, ''),
+    username: decodeURIComponent(url.username || 'root'),
+    password: decodeURIComponent(url.password || ''),
+    host: url.hostname || 'localhost',
+    port: Number(url.port || 3306),
+  };
+}
+
+const db = dbConfigFromUrl(env.databaseUrl);
+
+export const sequelize = new Sequelize(db.database, db.username, db.password, {
+  host: db.host,
+  port: db.port,
+  dialect: 'mysql',
+  logging: false,
+  define: {
+    underscored: true,
+    timestamps: true,
+    createdAt: 'created_at',
+    updatedAt: 'updated_at',
+  },
 });
 
-prisma.$on('error', (e) => logger.error({ err: e }, 'Prisma error'));
-prisma.$on('warn', (e) => logger.warn({ msg: e.message }, 'Prisma warning'));
-
 export async function connectDatabase() {
-  await prisma.$connect();
-  logger.info('Database connected');
+  await sequelize.authenticate();
+  await import('../models/index.js');
+  await sequelize.sync();
+  logger.info('Database connected (Sequelize)');
 }
 
 export async function disconnectDatabase() {
-  await prisma.$disconnect();
+  await sequelize.close();
 }

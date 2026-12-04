@@ -1,0 +1,5 @@
+<% const light = typeof brandLight !== 'undefined' && brandLight; %>
+<a href="<%= typeof brandHref !== 'undefined' ? brandHref : '/' %>" class="brand <%= light ? 'light' : '' %>">
+  <span class="brand-mark">MR</span>
+  <span><%= typeof appName !== 'undefined' ? appName : 'Medical Report System' %></span>
+</a>

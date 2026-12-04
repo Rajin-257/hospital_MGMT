@@ -1,0 +1,94 @@
+<div class="page-shell">
+  <div class="page-header">
+    <div>
+      <h1><%= worker.name %></h1>
+      <p><%= worker.workerCode %> · <%= worker.agencyName %></p>
+    </div>
+    <a class="btn btn-secondary" href="/app/workers">Back</a>
+  </div>
+  <%- include('../../partials/flash') %>
+
+  <div class="panel" style="max-width:36rem;">
+    <dl class="detail-grid">
+      <div class="detail-row"><dt>Passport</dt><dd><%= worker.passportNumber %></dd></div>
+      <div class="detail-row"><dt>Entry Date</dt><dd><%= worker.entryDate %></dd></div>
+      <div class="detail-row"><dt>Attend</dt><dd><%= worker.attendLabel %></dd></div>
+      <div class="detail-row"><dt>Hospital</dt><dd><%= worker.hospitalName %></dd></div>
+      <div class="detail-row"><dt>Created</dt><dd><%= worker.createdAt %></dd></div>
+    </dl>
+  </div>
+
+  <div class="modal-card" style="max-width:36rem;">
+    <h2>Update attend</h2>
+    <form class="form-actions" method="post" action="/app/workers/<%= worker.id %>/attend">
+      <%- include('../../partials/csrf') %>
+      <div class="field" style="flex:1;">
+        <label>Attend</label>
+        <select class="select" name="attend">
+          <option value="PENDING" <%= worker.attend === 'PENDING' ? 'selected' : '' %>>Pending</option>
+          <option value="YES" <%= worker.attend === 'YES' ? 'selected' : '' %>>Yes</option>
+          <option value="NO" <%= worker.attend === 'NO' ? 'selected' : '' %>>No</option>
+        </select>
+      </div>
+      <button class="btn btn-brand" type="submit">Save</button>
+    </form>
+  </div>
+
+  <div class="modal-card" style="max-width:36rem;">
+    <h2>Upload report</h2>
+    <p class="subtitle">PDF only</p>
+    <form class="stack" method="post" action="/app/workers/<%= worker.id %>/reports?_csrf=<%= csrfToken %>" enctype="multipart/form-data">
+      <%- include('../../partials/csrf') %>
+      <div class="field">
+        <label>PDF File</label>
+        <input class="input" type="file" name="report" accept="application/pdf,.pdf" required />
+      </div>
+      <div class="field">
+        <label>Status</label>
+        <select class="select" name="status">
+          <option value="PENDING">Pending</option>
+          <option value="FIT">Fit</option>
+          <option value="UNFIT">Unfit</option>
+          <option value="FAILED_UP">Held Up</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Details</label>
+        <textarea class="textarea" name="details"></textarea>
+      </div>
+      <button class="btn btn-brand" type="submit">Upload</button>
+    </form>
+  </div>
+
+  <div class="panel flush mt-6">
+    <div style="padding:1rem 1.25rem;border-bottom:1px solid var(--color-line);font-weight:600;">Reports</div>
+    <div class="table-wrap">
+      <% if (!worker.reports.length) { %>
+        <div class="empty">No reports uploaded</div>
+      <% } else { %>
+        <table class="data">
+          <thead>
+            <tr>
+              <th>Status</th>
+              <th>File</th>
+              <th>Details</th>
+              <th>Uploaded</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            <% worker.reports.forEach(function(r) { %>
+              <tr>
+                <td><span class="badge <%= String(r.status).toLowerCase() %>"><%= r.statusLabel %></span></td>
+                <td><%= r.originalFilename %></td>
+                <td><%= r.details || '—' %></td>
+                <td><%= r.uploadedAt %></td>
+                <td><a class="link" href="/app/reports/<%= r.id %>/file" target="_blank">View</a></td>
+              </tr>
+            <% }) %>
+          </tbody>
+        </table>
+      <% } %>
+    </div>
+  </div>
+</div>

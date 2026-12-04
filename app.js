@@ -1,28 +1,27 @@
 import path from 'path';
-import fs from 'fs';
 import express from 'express';
 import helmet from 'helmet';
-import cors from 'cors';
 import cookieParser from 'cookie-parser';
 import rateLimit from 'express-rate-limit';
 import pinoHttp from 'pino-http';
+import expressLayouts from 'express-ejs-layouts';
 import { fileURLToPath } from 'url';
 import { env } from './config/environment.js';
 import { logger } from './config/logger.js';
 import { createSessionMiddleware } from './config/session.js';
 import { ensureReportStorage } from './config/upload.js';
-import { attachSessionUser } from './modules/auth/auth.middleware.js';
-import { csrfProtection, ensureCsrfToken } from './modules/auth/csrf.middleware.js';
-import { fail } from './modules/shared/response.js';
-import { AppError } from './modules/shared/errors.js';
-import { writeAudit } from './modules/audit/audit.service.js';
-
-import authRoutes from './modules/auth/auth.routes.js';
-import adminRoutes from './modules/admin/admin.routes.js';
-import hospitalRoutes from './modules/hospitals/hospitals.routes.js';
-import agencyRoutes from './modules/agencies/agencies.routes.js';
-import dashboardRoutes from './modules/dashboard/dashboard.routes.js';
-import publicRoutes from './modules/public/public.routes.js';
+import { attachSessionUser } from './middleware/auth.js';
+import { csrfProtection, ensureCsrfToken } from './middleware/csrf.js';
+import { flashMiddleware } from './middleware/flash.js';
+import { AppError } from './utils/errors.js';
+import { writeAudit } from './utils/audit.js';
+import {
+  attendLabel,
+  formatDate,
+  formatDateTime,
+  statusLabel,
+} from './utils/dates.js';
+import routes from './routes/index.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -30,8 +29,21 @@ export function createApp() {
   ensureReportStorage();
 
   const app = express();
-
   app.set('trust proxy', 1);
+  app.set('sessionCookieName', env.sessionCookieName);
+
+  app.set('view engine', 'ejs');
+  app.set('views', path.join(__dirname, 'views'));
+  app.use(expressLayouts);
+  app.set('layout', 'layouts/main');
+  app.set('layout extractScripts', true);
+  app.set('layout extractStyles', true);
+
+  app.locals.appName = env.appName;
+  app.locals.formatDate = formatDate;
+  app.locals.formatDateTime = formatDateTime;
+  app.locals.statusLabel = statusLabel;
+  app.locals.attendLabel = attendLabel;
 
   app.use(
     helmet({
@@ -41,8 +53,9 @@ export function createApp() {
             directives: {
               'default-src': ["'self'"],
               'script-src': ["'self'"],
-              'style-src': ["'self'", "'unsafe-inline'"],
-              'img-src': ["'self'", 'data:'],
+              'style-src': ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
+              'font-src': ["'self'", 'https://fonts.gstatic.com'],
+              'img-src': ["'self'", 'data:', 'https:'],
               'connect-src': ["'self'"],
             },
           }
@@ -50,32 +63,30 @@ export function createApp() {
     })
   );
 
-  app.use(
-    cors({
-      origin: env.isProd ? env.appUrl : true,
-      credentials: true,
-    })
-  );
-
-  app.use(express.json({ limit: '1mb' }));
   app.use(express.urlencoded({ extended: true }));
+  app.use(express.json({ limit: '1mb' }));
   app.use(cookieParser());
+  app.use(express.static(path.join(__dirname, 'public')));
   app.use(createSessionMiddleware());
   app.use(attachSessionUser);
-  app.use('/api/', ensureCsrfToken);
-  app.use('/api/', csrfProtection);
+  app.use((req, res, next) => {
+    res.locals.currentPath = req.path;
+    next();
+  });
+  app.use(ensureCsrfToken);
+  app.use(csrfProtection);
+  app.use(flashMiddleware);
 
   app.use(
     pinoHttp({
       logger,
       autoLogging: {
-        ignore: (req) => req.url === '/api/v1/health',
+        ignore: (req) => req.url === '/health',
       },
     })
   );
 
   app.use(
-    '/api/',
     rateLimit({
       windowMs: 60 * 1000,
       max: 120,
@@ -84,31 +95,20 @@ export function createApp() {
     })
   );
 
-  app.get('/api/v1/health', (_req, res) => {
+  app.get('/health', (_req, res) => {
     res.json({ success: true, name: env.appName, status: 'ok' });
   });
 
-  app.use('/api/v1/auth', authRoutes);
-  app.use('/api/v1/admin', adminRoutes);
-  app.use('/api/v1/hospital', hospitalRoutes);
-  app.use('/api/v1/agency', agencyRoutes);
-  app.use('/api/v1/dashboard', dashboardRoutes);
-  app.use('/api/v1/public', publicRoutes);
-
-  const clientDist = path.join(__dirname, 'client', 'dist');
-  if (fs.existsSync(clientDist)) {
-    app.use(express.static(clientDist));
-    app.get('*', (req, res, next) => {
-      if (req.path.startsWith('/api/')) return next();
-      return res.sendFile(path.join(clientDist, 'index.html'));
-    });
-  }
+  app.use(routes);
 
   app.use((req, res) => {
-    if (req.path.startsWith('/api/')) {
-      return fail(res, 404, 'Not found', 'NOT_FOUND');
+    if (req.accepts('html')) {
+      return res.status(404).render('pages/public/not-found', {
+        title: 'Not found',
+        layout: 'layouts/public',
+      });
     }
-    return res.status(404).send('Not found');
+    return res.status(404).json({ success: false, message: 'Not found' });
   });
 
   app.use((err, req, res, _next) => {
@@ -121,10 +121,40 @@ export function createApp() {
           ipAddress: req.ip,
         });
       }
-      return fail(res, err.statusCode, err.message, err.code, err.details);
+
+      if (req.accepts('html')) {
+        if (err.statusCode === 401) return res.redirect('/login');
+        res.locals.flash = { error: err.message };
+        return res.status(err.statusCode).render('pages/public/error', {
+          title: 'Error',
+          layout: 'layouts/public',
+          message: err.message,
+          statusCode: err.statusCode,
+        });
+      }
+
+      return res.status(err.statusCode).json({
+        success: false,
+        message: err.message,
+        code: err.code,
+        details: err.details,
+      });
     }
+
     logger.error({ err }, 'Unhandled error');
-    return fail(res, 500, 'Internal server error', 'INTERNAL_ERROR');
+    if (req.accepts('html')) {
+      return res.status(500).render('pages/public/error', {
+        title: 'Error',
+        layout: 'layouts/public',
+        message: 'Internal server error',
+        statusCode: 500,
+      });
+    }
+    return res.status(500).json({
+      success: false,
+      message: 'Internal server error',
+      code: 'INTERNAL_ERROR',
+    });
   });
 
   return app;

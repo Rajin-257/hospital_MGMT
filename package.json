@@ -1,43 +1,39 @@
 {
   "name": "medical-report-system",
-  "version": "1.0.0",
-  "description": "Medical Report Management System – modular monolith",
+  "version": "2.0.0",
+  "description": "Medical Report Management System – Express + EJS + Sequelize",
   "private": true,
   "type": "module",
   "main": "server.js",
   "scripts": {
     "dev": "node --watch server.js",
-    "dev:client": "npm run dev --prefix client",
-    "build": "npm run build --prefix client",
     "start": "node server.js",
-    "db:generate": "prisma generate",
-    "db:push": "prisma db push",
-    "db:migrate": "prisma migrate dev",
-    "db:seed": "node prisma/seed.js",
-    "setup": "npm install && npm install --prefix client && npm run db:generate && npm run db:push && npm run db:seed",
-    "smoke": "node scripts/smoke-test.mjs"
+    "db:seed": "node scripts/seed.js",
+    "setup": "npm install && npm run db:seed"
   },
   "engines": {
     "node": ">=20"
   },
   "dependencies": {
-    "@prisma/client": "^6.5.0",
+    "@paralleldrive/cuid2": "^3.3.0",
     "argon2": "^0.41.1",
     "cookie-parser": "^1.4.7",
-    "cors": "^2.8.5",
     "dotenv": "^16.4.7",
+    "ejs": "^7.0.2",
     "express": "^4.21.2",
+    "express-ejs-layouts": "^2.5.1",
     "express-rate-limit": "^7.5.0",
     "express-session": "^1.18.1",
     "file-type": "^19.6.0",
     "helmet": "^8.0.0",
+    "method-override": "^3.0.0",
     "multer": "^1.4.5-lts.1",
+    "mysql2": "^3.26.1",
     "pino": "^9.6.0",
     "pino-http": "^10.4.0",
-    "zod": "^3.24.2"
+    "sequelize": "^6.37.8"
   },
   "devDependencies": {
-    "pino-pretty": "^13.0.0",
-    "prisma": "^6.5.0"
+    "pino-pretty": "^13.0.0"
   }
 }

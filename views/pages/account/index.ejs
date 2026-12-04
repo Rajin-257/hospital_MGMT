@@ -1,0 +1,43 @@
+<div class="page-shell">
+  <div class="page-header">
+    <div>
+      <h1>Account</h1>
+      <p>Profile and security</p>
+    </div>
+  </div>
+  <%- include('../../partials/flash') %>
+
+  <div class="panel" style="max-width:28rem;">
+    <dl class="detail-grid">
+      <div class="detail-row">
+        <dt>Username</dt>
+        <dd><%= user.username %></dd>
+      </div>
+      <div class="detail-row">
+        <dt>Role</dt>
+        <dd style="text-transform:capitalize;"><%= String(user.role || '').toLowerCase().replaceAll('_', ' ') %></dd>
+      </div>
+    </dl>
+  </div>
+
+  <div class="modal-card" style="max-width:28rem;">
+    <h2>Change password</h2>
+    <p class="subtitle">Update your sign-in credentials</p>
+    <form class="stack" method="post" action="/app/account/password">
+      <%- include('../../partials/csrf') %>
+      <div class="field">
+        <label>Current Password</label>
+        <input class="input" type="password" name="currentPassword" required />
+      </div>
+      <div class="field">
+        <label>New Password</label>
+        <input class="input" type="password" name="newPassword" required minlength="8" />
+      </div>
+      <div class="field">
+        <label>Confirm Password</label>
+        <input class="input" type="password" name="confirmPassword" required minlength="8" />
+      </div>
+      <button class="btn btn-brand" type="submit">Save password</button>
+    </form>
+  </div>
+</div>

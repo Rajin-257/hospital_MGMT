@@ -1,0 +1,20 @@
+<div class="page-shell">
+  <div class="page-header">
+    <div>
+      <h1>Dashboard</h1>
+      <p><%= subtitle %></p>
+    </div>
+  </div>
+  <%- include('../../partials/flash') %>
+  <div class="stats">
+    <div class="stat-card"><div class="label">Workers</div><div class="value"><%= stats.workers %></div></div>
+    <div class="stat-card"><div class="label">Reports</div><div class="value"><%= stats.reports %></div></div>
+    <div class="stat-card ok"><div class="label">Today</div><div class="value"><%= stats.todayUploads %></div></div>
+  </div>
+  <div class="stats mt-3">
+    <div class="stat-card ok"><div class="label">Fit</div><div class="value"><%= stats.fit %></div></div>
+    <div class="stat-card bad"><div class="label">Unfit</div><div class="value"><%= stats.unfit %></div></div>
+    <div class="stat-card warn"><div class="label">Failed Up</div><div class="value"><%= stats.failedUp %></div></div>
+    <div class="stat-card"><div class="label">Pending</div><div class="value"><%= stats.pending %></div></div>
+  </div>
+</div>

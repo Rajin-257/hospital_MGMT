@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title><%= typeof title !== 'undefined' ? title + ' · ' : '' %><%= appName %></title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Syne:wght@600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/css/app.css" />
+</head>
+<body>
+  <%
+    const role = user && user.role;
+    const path = typeof currentPath !== 'undefined' ? currentPath : '';
+    const nav = role === 'SUPER_ADMIN'
+      ? [
+          { href: '/app', label: 'Home', end: true },
+          { href: '/app/hospitals', label: 'Centers' },
+          { href: '/app/agencies', label: 'Agencies' },
+          { href: '/app/account', label: 'Account' },
+        ]
+      : role === 'HOSPITAL'
+      ? [
+          { href: '/app', label: 'Dashboard', end: true },
+          { href: '/app/hospital-agencies', label: 'Agencies' },
+          { href: '/app/workers', label: 'Workers' },
+          { href: '/app/reports', label: 'Reports' },
+          { href: '/app/account', label: 'Account' },
+        ]
+      : [
+          { href: '/app', label: 'Dashboard', end: true },
+          { href: '/app/agency-reports', label: 'Reports' },
+          { href: '/app/account', label: 'Account' },
+        ];
+    function isActive(item) {
+      if (item.end) return path === item.href || path === '/app/';
+      return path.startsWith(item.href);
+    }
+    const roleLabel = String(role || '').toLowerCase().replaceAll('_', ' ');
+  %>
+  <header class="app-header">
+    <div class="container app-header-inner">
+      <div style="display:flex;align-items:center;gap:1rem;">
+        <%- include('../partials/brand', { brandHref: '/app' }) %>
+        <% if (user) { %>
+          <div class="user-meta" style="display:none;" id="userMetaDesktop">
+            <strong><%= user.username %></strong>
+            <span class="muted"> · </span>
+            <span style="text-transform:capitalize;"><%= roleLabel %></span>
+          </div>
+        <% } %>
+      </div>
+      <nav class="app-nav">
+        <% nav.forEach(function(item) { %>
+          <a href="<%= item.href %>" class="<%= isActive(item) ? 'active' : '' %>"><%= item.label %></a>
+        <% }) %>
+      </nav>
+      <form method="post" action="/logout">
+        <%- include('../partials/csrf') %>
+        <button type="submit" class="btn btn-ghost">Log out</button>
+      </form>
+    </div>
+  </header>
+  <main class="container main">
+    <%- body %>
+  </main>
+  <style>
+    @media (min-width: 640px) {
+      #userMetaDesktop { display: block !important; }
+    }
+  </style>
+</body>
+</html>

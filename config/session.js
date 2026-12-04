@@ -1,5 +1,5 @@
 import session from 'express-session';
-import { PrismaSessionStore } from '../modules/auth/session.store.js';
+import { SequelizeSessionStore } from '../middleware/session.store.js';
 import { env } from './environment.js';
 
 export function createSessionMiddleware() {
@@ -9,11 +9,11 @@ export function createSessionMiddleware() {
     resave: false,
     saveUninitialized: false,
     rolling: true,
-    store: new PrismaSessionStore(),
+    store: new SequelizeSessionStore(),
     cookie: {
       httpOnly: true,
       secure: env.isProd,
-      sameSite: env.isProd ? 'lax' : 'lax',
+      sameSite: 'lax',
       maxAge: env.sessionMaxAgeMs,
     },
   });

@@ -1,0 +1,85 @@
+<div class="public-top">
+  <%- include('../../partials/brand') %>
+  <a class="link" href="/login">Sign in</a>
+</div>
+
+<div class="page-shell">
+  <div class="page-header">
+    <div>
+      <h1>Find Report</h1>
+      <p>Enter a passport number to view the worker’s medical report (public)</p>
+    </div>
+  </div>
+
+  <%- include('../../partials/flash') %>
+
+  <div class="panel">
+    <form class="form-actions" method="post" action="/find-report" style="display:grid;gap:0.75rem;grid-template-columns:1fr auto auto;">
+      <%- include('../../partials/csrf') %>
+      <div class="field">
+        <label for="passportNumber">Passport Number</label>
+        <input class="input" id="passportNumber" name="passportNumber" value="<%= passportNumber || '' %>" required />
+      </div>
+      <div style="display:flex;align-items:end;">
+        <button class="btn btn-brand" type="submit">Search</button>
+      </div>
+      <div style="display:flex;align-items:end;">
+        <a class="btn btn-secondary" href="/">Clear</a>
+      </div>
+    </form>
+  </div>
+
+  <% if (items) { %>
+    <div class="panel flush mt-6">
+      <div class="table-wrap">
+        <% if (!items.length) { %>
+          <div class="empty"><%= emptyMessage || 'No report found' %></div>
+        <% } else { %>
+          <table class="data">
+            <thead>
+              <tr>
+                <th>SL</th>
+                <th>Date</th>
+                <th>Worker</th>
+                <th>Passport</th>
+                <th>Agency</th>
+                <th>Hospital</th>
+                <th>Status</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              <% items.forEach(function(row) { %>
+                <tr>
+                  <td><%= row.sl %></td>
+                  <td><%= row.entryDate %></td>
+                  <td>
+                    <div><%= row.workerName %></div>
+                    <div class="muted text-sm"><%= row.workerCode %></div>
+                  </td>
+                  <td><%= row.passportNumber %></td>
+                  <td><%= row.agencyName %></td>
+                  <td><%= row.hospitalName %></td>
+                  <td>
+                    <% if (row.noReport) { %>
+                      <span class="badge">No report</span>
+                    <% } else { %>
+                      <span class="badge <%= String(row.status || '').toLowerCase() %>"><%= row.statusLabel %></span>
+                    <% } %>
+                  </td>
+                  <td>
+                    <% if (row.accessToken) { %>
+                      <a class="link" href="/public/report/<%= row.accessToken %>/view" target="_blank">View PDF</a>
+                    <% } else { %>
+                      <span class="muted">—</span>
+                    <% } %>
+                  </td>
+                </tr>
+              <% }) %>
+            </tbody>
+          </table>
+        <% } %>
+      </div>
+    </div>
+  <% } %>
+</div>

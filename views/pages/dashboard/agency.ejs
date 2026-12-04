@@ -1,0 +1,52 @@
+<div class="page-shell">
+  <div class="page-header">
+    <div>
+      <h1>Dashboard</h1>
+      <p><%= subtitle %></p>
+    </div>
+  </div>
+  <%- include('../../partials/flash') %>
+  <div class="stats">
+    <div class="stat-card"><div class="label">Total</div><div class="value"><%= summary.total %></div></div>
+    <div class="stat-card ok"><div class="label">Fit</div><div class="value"><%= summary.fit %></div></div>
+    <div class="stat-card bad"><div class="label">Unfit</div><div class="value"><%= summary.unfit %></div></div>
+    <div class="stat-card warn"><div class="label">Failed Up</div><div class="value"><%= summary.failedUp %></div></div>
+  </div>
+
+  <div class="panel flush mt-6">
+    <div style="border-bottom:1px solid var(--color-line);padding:1rem 1.5rem;">
+      <div class="label muted" style="font-size:0.75rem;font-weight:600;letter-spacing:0.08em;text-transform:uppercase;">Today · <%= today.date %></div>
+      <div class="font-display" style="font-size:1.25rem;font-weight:700;margin-top:0.25rem;">
+        <%= today.uploadedReports %> report<%= today.uploadedReports === 1 ? '' : 's' %> uploaded
+      </div>
+    </div>
+    <div class="table-wrap">
+      <% if (!recentReports.length) { %>
+        <div class="empty">No recent reports</div>
+      <% } else { %>
+        <table class="data">
+          <thead>
+            <tr>
+              <th>Worker</th>
+              <th>Passport</th>
+              <th>Hospital</th>
+              <th>Status</th>
+              <th>Uploaded</th>
+            </tr>
+          </thead>
+          <tbody>
+            <% recentReports.forEach(function(r) { %>
+              <tr>
+                <td><%= r.workerName %></td>
+                <td><%= r.passportNumber %></td>
+                <td><%= r.hospitalName %></td>
+                <td><span class="badge <%= String(r.status || '').toLowerCase() %>"><%= r.statusLabel %></span></td>
+                <td><%= r.uploadedAt %></td>
+              </tr>
+            <% }) %>
+          </tbody>
+        </table>
+      <% } %>
+    </div>
+  </div>
+</div>

@@ -1,0 +1,81 @@
+<div class="page-shell">
+  <div class="page-header">
+    <div>
+      <h1>Medical Centers</h1>
+      <p>Create and manage hospital accounts</p>
+    </div>
+    <a class="btn btn-brand" href="/app/hospitals?create=1">Create hospital</a>
+  </div>
+  <%- include('../../partials/flash') %>
+
+  <% if (showForm) { %>
+    <div class="modal-card mb-4">
+      <h2>Create hospital</h2>
+      <p class="subtitle">New medical center login account</p>
+      <form class="form-grid cols-2" method="post" action="/app/hospitals">
+        <%- include('../../partials/csrf') %>
+        <div class="field">
+          <label>Hospital Name</label>
+          <input class="input" name="hospitalName" value="<%= form && form.hospitalName || '' %>" required />
+        </div>
+        <div class="field">
+          <label>Username</label>
+          <input class="input" name="username" value="<%= form && form.username || '' %>" required />
+        </div>
+        <div class="field">
+          <label>Email</label>
+          <input class="input" name="email" type="email" value="<%= form && form.email || '' %>" />
+        </div>
+        <div class="field">
+          <label>Mobile Number</label>
+          <input class="input" name="mobile" value="<%= form && form.mobile || '' %>" />
+        </div>
+        <div class="field">
+          <label>Password</label>
+          <input class="input" name="password" type="password" required />
+        </div>
+        <div class="field">
+          <label>Confirm Password</label>
+          <input class="input" name="confirmPassword" type="password" required />
+        </div>
+        <div class="form-actions">
+          <a class="btn btn-secondary" href="/app/hospitals">Cancel</a>
+          <button class="btn btn-brand" type="submit">Create</button>
+        </div>
+      </form>
+    </div>
+  <% } %>
+
+  <div class="panel flush">
+    <div class="table-wrap">
+      <% if (!items.length) { %>
+        <div class="empty">No hospitals yet</div>
+      <% } else { %>
+        <table class="data">
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Username</th>
+              <th>Email</th>
+              <th>Workers</th>
+              <th>Reports</th>
+              <th>Created</th>
+            </tr>
+          </thead>
+          <tbody>
+            <% items.forEach(function(h) { %>
+              <tr>
+                <td><%= h.name %></td>
+                <td><%= h.username || '—' %></td>
+                <td><%= h.email || '—' %></td>
+                <td><%= h.workersCount %></td>
+                <td><%= h.reportsCount %></td>
+                <td><%= h.createdAt %></td>
+              </tr>
+            <% }) %>
+          </tbody>
+        </table>
+      <% } %>
+    </div>
+  </div>
+</div>

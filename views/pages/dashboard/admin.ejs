@@ -1,0 +1,15 @@
+<div class="page-shell">
+  <div class="page-header">
+    <div>
+      <h1>Overview</h1>
+      <p>System-wide activity at a glance</p>
+    </div>
+  </div>
+  <%- include('../../partials/flash') %>
+  <div class="stats">
+    <div class="stat-card"><div class="label">Hospitals</div><div class="value"><%= stats.hospitals %></div></div>
+    <div class="stat-card"><div class="label">Agencies</div><div class="value"><%= stats.agencies %></div></div>
+    <div class="stat-card"><div class="label">Workers</div><div class="value"><%= stats.workers %></div></div>
+    <div class="stat-card"><div class="label">Reports</div><div class="value"><%= stats.reports %></div></div>
+  </div>
+</div>
