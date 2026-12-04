@@ -13,13 +13,24 @@ function required(name, fallback) {
   return value;
 }
 
+const db = {
+  host: process.env.DB_HOST || 'localhost',
+  port: Number(process.env.DB_PORT || 3306),
+  name: process.env.DB_NAME || 'medical_report_system',
+  user: process.env.DB_USER || 'root',
+  password: process.env.DB_PASSWORD || '',
+};
+
+const databaseUrl = `mysql://${encodeURIComponent(db.user)}:${encodeURIComponent(db.password)}@${db.host}:${db.port}/${db.name}`;
+
 export const env = {
   nodeEnv: process.env.NODE_ENV || 'development',
   isProd: process.env.NODE_ENV === 'production',
   port: Number(process.env.PORT || 3000),
   appName: process.env.APP_NAME || 'Medical Report System',
   appUrl: process.env.APP_URL || 'http://localhost:3000',
-  databaseUrl: required('DATABASE_URL', 'mysql://root:@localhost:3306/medical_report_system'),
+  db,
+  databaseUrl,
   sessionSecret: required('SESSION_SECRET', 'dev-only-session-secret-change-me-32chars'),
   sessionCookieName: process.env.SESSION_COOKIE_NAME || 'mrs.sid',
   sessionMaxAgeMs: Number(process.env.SESSION_MAX_AGE_MS || 8 * 60 * 60 * 1000),

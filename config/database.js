@@ -2,22 +2,9 @@ import { Sequelize } from 'sequelize';
 import { env } from './environment.js';
 import { logger } from './logger.js';
 
-function dbConfigFromUrl(databaseUrl) {
-  const url = new URL(databaseUrl);
-  return {
-    database: url.pathname.replace(/^\//, ''),
-    username: decodeURIComponent(url.username || 'root'),
-    password: decodeURIComponent(url.password || ''),
-    host: url.hostname || 'localhost',
-    port: Number(url.port || 3306),
-  };
-}
-
-const db = dbConfigFromUrl(env.databaseUrl);
-
-export const sequelize = new Sequelize(db.database, db.username, db.password, {
-  host: db.host,
-  port: db.port,
+export const sequelize = new Sequelize(env.db.name, env.db.user, env.db.password, {
+  host: env.db.host,
+  port: env.db.port,
   dialect: 'mysql',
   logging: false,
   define: {
