@@ -1,0 +1,226 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  SUPER_ADMIN
+  HOSPITAL
+  AGENCY
+}
+
+enum AccountStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum ReportStatus {
+  PENDING
+  FIT
+  UNFIT
+  FAILED_UP
+}
+
+enum AttendStatus {
+  PENDING
+  YES
+  NO
+}
+
+model User {
+  id           String        @id @default(cuid())
+  username     String        @unique
+  email        String?
+  mobile       String?
+  passwordHash String        @map("password_hash")
+  role         Role
+  hospitalId   String?       @map("hospital_id")
+  agencyId     String?       @map("agency_id")
+  status       AccountStatus @default(ACTIVE)
+  createdAt    DateTime      @default(now()) @map("created_at")
+  updatedAt    DateTime      @updatedAt @map("updated_at")
+
+  hospital Hospital? @relation(fields: [hospitalId], references: [id])
+  agency   Agency?   @relation(fields: [agencyId], references: [id])
+
+  workersCreated Worker[]         @relation("WorkerCreatedBy")
+  reportsUploaded MedicalReport[] @relation("ReportUploadedBy")
+  statusChanges  ReportStatusHistory[] @relation("StatusChangedBy")
+  broadcastsSent Broadcast[]      @relation("BroadcastCreatedBy")
+  auditLogs      AuditLog[]
+  sessions       UserSession[]
+
+  @@index([hospitalId])
+  @@index([agencyId])
+  @@map("users")
+}
+
+model Hospital {
+  id        String        @id @default(cuid())
+  name      String
+  email     String?
+  mobile    String?
+  status    AccountStatus @default(ACTIVE)
+  createdAt DateTime      @default(now()) @map("created_at")
+  updatedAt DateTime      @updatedAt @map("updated_at")
+
+  users      User[]
+  workers    Worker[]
+  reports    MedicalReport[]
+  agencies   Agency[]
+  broadcasts Broadcast[]
+
+  @@map("hospitals")
+}
+
+model Agency {
+  id         String        @id @default(cuid())
+  name       String
+  hospitalId String?       @map("hospital_id")
+  status     AccountStatus @default(ACTIVE)
+  createdAt  DateTime      @default(now()) @map("created_at")
+  updatedAt  DateTime      @updatedAt @map("updated_at")
+
+  hospital Hospital? @relation(fields: [hospitalId], references: [id])
+  users    User[]
+  workers  Worker[]
+
+  @@index([hospitalId])
+  @@map("agencies")
+}
+
+model Worker {
+  id                 String       @id @default(cuid())
+  hospitalId         String       @map("hospital_id")
+  agencyId           String       @map("agency_id")
+  name               String
+  workerCode         String       @map("worker_code")
+  entryDate          DateTime     @map("entry_date") @db.Date
+  attend             AttendStatus @default(PENDING)
+  passportEncrypted  String       @map("passport_encrypted") @db.Text
+  passportLookupHash String       @map("passport_lookup_hash")
+  createdById        String       @map("created_by")
+  createdAt          DateTime     @default(now()) @map("created_at")
+  updatedAt          DateTime     @updatedAt @map("updated_at")
+
+  hospital  Hospital @relation(fields: [hospitalId], references: [id])
+  agency    Agency   @relation(fields: [agencyId], references: [id])
+  createdBy User     @relation("WorkerCreatedBy", fields: [createdById], references: [id])
+  reports   MedicalReport[]
+  accessTokens PublicReportAccessToken[]
+
+  @@unique([hospitalId, passportLookupHash])
+  @@unique([hospitalId, workerCode])
+  @@index([agencyId])
+  @@index([passportLookupHash])
+  @@index([entryDate])
+  @@map("workers")
+}
+
+model MedicalReport {
+  id               String       @id @default(cuid())
+  workerId         String       @map("worker_id")
+  hospitalId       String       @map("hospital_id")
+  filePath         String       @map("file_path")
+  originalFilename String       @map("original_filename")
+  mimeType         String       @map("mime_type")
+  fileSize         Int          @map("file_size")
+  details          String?      @db.Text
+  status           ReportStatus @default(PENDING)
+  uploadedById     String       @map("uploaded_by")
+  uploadedAt       DateTime     @default(now()) @map("uploaded_at")
+
+  worker     Worker                @relation(fields: [workerId], references: [id])
+  hospital   Hospital              @relation(fields: [hospitalId], references: [id])
+  uploadedBy User                  @relation("ReportUploadedBy", fields: [uploadedById], references: [id])
+  history    ReportStatusHistory[]
+
+  @@index([workerId])
+  @@index([hospitalId])
+  @@index([uploadedAt])
+  @@index([status])
+  @@map("medical_reports")
+}
+
+model ReportStatusHistory {
+  id             String       @id @default(cuid())
+  reportId       String       @map("report_id")
+  previousStatus ReportStatus? @map("previous_status")
+  newStatus      ReportStatus @map("new_status")
+  changedById    String       @map("changed_by")
+  changeReason   String?      @map("change_reason") @db.Text
+  createdAt      DateTime     @default(now()) @map("created_at")
+
+  report    MedicalReport @relation(fields: [reportId], references: [id])
+  changedBy User          @relation("StatusChangedBy", fields: [changedById], references: [id])
+
+  @@index([reportId])
+  @@map("report_status_history")
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  userId     String?  @map("user_id")
+  action     String
+  entityType String?  @map("entity_type")
+  entityId   String?  @map("entity_id")
+  metadata   Json?
+  ipAddress  String?  @map("ip_address")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  user User? @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@index([action])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
+
+model UserSession {
+  id          String   @id
+  userId      String?  @map("user_id")
+  sessionData String   @map("session_data") @db.LongText
+  expiresAt   DateTime @map("expires_at")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  user User? @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("user_sessions")
+}
+
+model PublicReportAccessToken {
+  id        String    @id @default(cuid())
+  workerId  String    @map("worker_id")
+  tokenHash String    @map("token_hash")
+  expiresAt DateTime  @map("expires_at")
+  usedAt    DateTime? @map("used_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  worker Worker @relation(fields: [workerId], references: [id])
+
+  @@index([tokenHash])
+  @@index([workerId])
+  @@map("public_report_access_tokens")
+}
+
+model Broadcast {
+  id          String   @id @default(cuid())
+  title       String
+  message     String   @db.Text
+  hospitalId  String?  @map("hospital_id")
+  createdById String   @map("created_by")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  hospital  Hospital? @relation(fields: [hospitalId], references: [id])
+  createdBy User      @relation("BroadcastCreatedBy", fields: [createdById], references: [id])
+
+  @@index([hospitalId])
+  @@index([createdAt])
+  @@map("broadcasts")
+}
