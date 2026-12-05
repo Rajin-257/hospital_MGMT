@@ -10,9 +10,9 @@
 
   <% if (showForm) { %>
     <div class="modal-card mb-4">
-      <h2>Create agency</h2>
-      <p class="subtitle">New agency login account</p>
-      <form class="form-grid cols-2" method="post" action="/app/agencies">
+      <h2><%= editId ? 'Edit agency' : 'Create agency' %></h2>
+      <p class="subtitle"><%= editId ? 'Update agency account details' : 'New agency login account' %></p>
+      <form class="form-grid cols-2" method="post" action="<%= editId ? '/app/agencies/' + editId + '/update' : '/app/agencies' %>">
         <%- include('../../partials/csrf') %>
         <div class="field">
           <label>Agency Name</label>
@@ -39,17 +39,26 @@
           <label>Mobile</label>
           <input class="input" name="mobile" value="<%= form && form.mobile || '' %>" />
         </div>
+        <% if (editId) { %>
+          <div class="field">
+            <label>Status</label>
+            <select class="select" name="status">
+              <option value="ACTIVE" <%= form && form.status === 'ACTIVE' ? 'selected' : '' %>>Active</option>
+              <option value="INACTIVE" <%= form && form.status === 'INACTIVE' ? 'selected' : '' %>>Inactive</option>
+            </select>
+          </div>
+        <% } %>
         <div class="field">
-          <label>Password</label>
-          <input class="input" name="password" type="password" required />
+          <label>Password<%= editId ? ' (leave blank to keep)' : '' %></label>
+          <input class="input" name="password" type="password" <%= editId ? '' : 'required' %> />
         </div>
         <div class="field">
-          <label>Confirm Password</label>
-          <input class="input" name="confirmPassword" type="password" required />
+          <label>Confirm Password<%= editId ? ' (leave blank to keep)' : '' %></label>
+          <input class="input" name="confirmPassword" type="password" <%= editId ? '' : 'required' %> />
         </div>
         <div class="form-actions">
           <a class="btn btn-secondary" href="/app/agencies">Cancel</a>
-          <button class="btn btn-brand" type="submit">Create</button>
+          <button class="btn btn-brand" type="submit"><%= editId ? 'Update' : 'Create' %></button>
         </div>
       </form>
     </div>
@@ -65,9 +74,11 @@
             <tr>
               <th>Name</th>
               <th>Username</th>
+              <th>Hospital</th>
               <th>Workers</th>
               <th>Status</th>
               <th>Created</th>
+              <th>Actions</th>
             </tr>
           </thead>
           <tbody>
@@ -75,9 +86,19 @@
               <tr>
                 <td><%= a.name %></td>
                 <td><%= a.username || '—' %></td>
+                <td><%= a.hospitalName || '—' %></td>
                 <td><%= a.workersCount %></td>
                 <td><%= a.status %></td>
                 <td><%= a.createdAt %></td>
+                <td>
+                  <div class="row-actions">
+                    <a class="link" href="/app/agencies?edit=<%= a.id %>">Edit</a>
+                    <form method="post" action="/app/agencies/<%= a.id %>/delete" onsubmit="return confirm('Delete agency <%= a.name %>? This cannot be undone.');">
+                      <%- include('../../partials/csrf') %>
+                      <button class="btn-danger-ghost" type="submit">Delete</button>
+                    </form>
+                  </div>
+                </td>
               </tr>
             <% }) %>
           </tbody>

@@ -1,9 +1,16 @@
 import fs from 'fs';
 import path from 'path';
 import { Op } from 'sequelize';
-import { Worker, Agency, Hospital, MedicalReport } from '../models/index.js';
+import {
+  sequelize,
+  Worker,
+  Agency,
+  Hospital,
+  MedicalReport,
+  ReportStatusHistory,
+} from '../models/index.js';
 import { decryptPassport, passportLookupHash } from '../config/security.js';
-import { forbidden, notFound } from '../utils/errors.js';
+import { forbidden, notFound, AppError } from '../utils/errors.js';
 import { writeAudit } from '../utils/audit.js';
 import {
   parseDayEnd,
@@ -160,6 +167,82 @@ export async function agencyReports(req, res) {
     filters,
     emptyMessage,
   });
+}
+
+async function loadHospitalReport(req) {
+  if (!req.user.hospitalId) throw forbidden('Hospital context required');
+  const report = await MedicalReport.findOne({
+    where: { id: req.params.id, hospitalId: req.user.hospitalId },
+    include: [{ model: Worker, as: 'worker' }],
+  });
+  if (!report) throw notFound('Report not found');
+  return report;
+}
+
+export async function updateReport(req, res) {
+  const report = await loadHospitalReport(req);
+  const status = String(req.body.status || '').toUpperCase();
+  const details = String(req.body.details || '').trim() || null;
+  const changeReason = String(req.body.changeReason || '').trim() || 'Manual update';
+
+  if (!['PENDING', 'FIT', 'UNFIT', 'FAILED_UP'].includes(status)) {
+    throw new AppError('Invalid status', 400, 'INVALID_STATUS');
+  }
+
+  const previousStatus = report.status;
+
+  await sequelize.transaction(async (t) => {
+    await report.update({ status, details }, { transaction: t });
+    if (previousStatus !== status) {
+      await ReportStatusHistory.create(
+        {
+          reportId: report.id,
+          previousStatus,
+          newStatus: status,
+          changedById: req.user.id,
+          changeReason,
+        },
+        { transaction: t }
+      );
+    }
+  });
+
+  await writeAudit({
+    userId: req.user.id,
+    action: 'REPORT_UPDATED',
+    entityType: 'medical_report',
+    entityId: report.id,
+    metadata: { previousStatus, status, workerId: report.workerId },
+    ipAddress: req.ip,
+  });
+
+  res.flash('success', 'Report updated');
+  return res.redirect(`/app/workers/${report.workerId}`);
+}
+
+export async function deleteReport(req, res) {
+  const report = await loadHospitalReport(req);
+  const workerId = report.workerId;
+  const filePath = report.filePath;
+
+  await sequelize.transaction(async (t) => {
+    await ReportStatusHistory.destroy({ where: { reportId: report.id }, transaction: t });
+    await report.destroy({ transaction: t });
+  });
+
+  fs.unlink(filePath, () => {});
+
+  await writeAudit({
+    userId: req.user.id,
+    action: 'REPORT_DELETED',
+    entityType: 'medical_report',
+    entityId: req.params.id,
+    metadata: { workerId },
+    ipAddress: req.ip,
+  });
+
+  res.flash('success', 'Report deleted');
+  return res.redirect(`/app/workers/${workerId}`);
 }
 
 export async function downloadFile(req, res) {

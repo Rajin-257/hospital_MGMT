@@ -42,6 +42,18 @@ router.post(
   requireRoles('SUPER_ADMIN'),
   asyncHandler(admin.createHospital)
 );
+router.post(
+  '/app/hospitals/:id/update',
+  requireAuth,
+  requireRoles('SUPER_ADMIN'),
+  asyncHandler(admin.updateHospital)
+);
+router.post(
+  '/app/hospitals/:id/delete',
+  requireAuth,
+  requireRoles('SUPER_ADMIN'),
+  asyncHandler(admin.deleteHospital)
+);
 router.get(
   '/app/agencies',
   requireAuth,
@@ -53,6 +65,18 @@ router.post(
   requireAuth,
   requireRoles('SUPER_ADMIN'),
   asyncHandler(admin.createAgency)
+);
+router.post(
+  '/app/agencies/:id/update',
+  requireAuth,
+  requireRoles('SUPER_ADMIN'),
+  asyncHandler(admin.updateAgency)
+);
+router.post(
+  '/app/agencies/:id/delete',
+  requireAuth,
+  requireRoles('SUPER_ADMIN'),
+  asyncHandler(admin.deleteAgency)
 );
 
 // Hospital
@@ -67,6 +91,18 @@ router.post(
   requireAuth,
   requireRoles('HOSPITAL'),
   asyncHandler(hospitalAgencies.create)
+);
+router.post(
+  '/app/hospital-agencies/:id/update',
+  requireAuth,
+  requireRoles('HOSPITAL'),
+  asyncHandler(hospitalAgencies.update)
+);
+router.post(
+  '/app/hospital-agencies/:id/delete',
+  requireAuth,
+  requireRoles('HOSPITAL'),
+  asyncHandler(hospitalAgencies.remove)
 );
 router.get(
   '/app/workers',
@@ -87,6 +123,18 @@ router.get(
   asyncHandler(workers.show)
 );
 router.post(
+  '/app/workers/:id/update',
+  requireAuth,
+  requireRoles('HOSPITAL'),
+  asyncHandler(workers.update)
+);
+router.post(
+  '/app/workers/:id/delete',
+  requireAuth,
+  requireRoles('HOSPITAL'),
+  asyncHandler(workers.remove)
+);
+router.post(
   '/app/workers/:id/attend',
   requireAuth,
   requireRoles('HOSPITAL'),
@@ -104,6 +152,18 @@ router.get(
   requireAuth,
   requireRoles('HOSPITAL'),
   asyncHandler(reports.hospitalReports)
+);
+router.post(
+  '/app/reports/:id/update',
+  requireAuth,
+  requireRoles('HOSPITAL'),
+  asyncHandler(reports.updateReport)
+);
+router.post(
+  '/app/reports/:id/delete',
+  requireAuth,
+  requireRoles('HOSPITAL'),
+  asyncHandler(reports.deleteReport)
 );
 
 // Agency

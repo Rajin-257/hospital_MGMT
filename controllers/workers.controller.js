@@ -7,6 +7,7 @@ import {
   Hospital,
   MedicalReport,
   ReportStatusHistory,
+  PublicReportAccessToken,
 } from '../models/index.js';
 import {
   decryptPassport,
@@ -32,12 +33,22 @@ async function nextWorkerCode(hospitalId, transaction) {
   return `W${String(count + 1).padStart(5, '0')}`;
 }
 
-async function loadAgencies(hospitalId) {
+async function loadAgencies(hospitalId, includeAgencyId = null) {
+  const where = {
+    [Op.or]: [{ hospitalId }, { hospitalId: null }],
+  };
+  if (includeAgencyId) {
+    where[Op.and] = [
+      {
+        [Op.or]: [{ status: 'ACTIVE' }, { id: includeAgencyId }],
+      },
+    ];
+  } else {
+    where.status = 'ACTIVE';
+  }
+
   return Agency.findAll({
-    where: {
-      status: 'ACTIVE',
-      [Op.or]: [{ hospitalId }, { hospitalId: null }],
-    },
+    where,
     attributes: ['id', 'name'],
     order: [['name', 'ASC']],
   });
@@ -113,21 +124,39 @@ export async function list(req, res) {
     filtered = workers.filter((w) => w.reports?.[0]?.status === filters.status);
   }
 
-  const agencies = await loadAgencies(req.user.hospitalId);
+  const items = filtered.map((w, i) => mapWorkerRow(w, i));
+  const editId = String(req.query.edit || '').trim();
+  const editSource = editId ? filtered.find((w) => w.id === editId) : null;
+  const agencies = await loadAgencies(
+    req.user.hospitalId,
+    editSource ? editSource.agencyId : null
+  );
+  const editItem = editSource
+    ? {
+        id: editSource.id,
+        name: editSource.name,
+        passportNumber: decryptPassport(editSource.passportEncrypted),
+        agencyId: editSource.agencyId,
+        entryDate: String(editSource.entryDate).slice(0, 10),
+        attend: editSource.attend,
+      }
+    : null;
 
   res.render('pages/hospital/workers', {
     title: 'Workers',
     layout: 'layouts/app',
-    items: filtered.map((w, i) => mapWorkerRow(w, i)),
+    items,
     agencies,
     filters,
     emptyMessage: filtered.length === 0 ? 'No worker found' : null,
-    showForm: req.query.create === '1' || Boolean(req.session.formData),
-    form: req.session.formData || {
+    showForm: req.query.create === '1' || Boolean(req.session.formData) || Boolean(editItem),
+    editId: editItem ? editItem.id : null,
+    form: req.session.formData || editItem || {
       name: '',
       passportNumber: '',
       agencyId: '',
       entryDate: todayInputValue(),
+      attend: 'PENDING',
     },
   });
   delete req.session.formData;
@@ -212,6 +241,136 @@ export async function create(req, res) {
   return res.redirect('/app/workers');
 }
 
+export async function update(req, res) {
+  if (!req.user.hospitalId) throw forbidden('Hospital context required');
+
+  const id = String(req.params.id || '').trim();
+  const payload = {
+    name: String(req.body.name || '').trim(),
+    passportNumber: String(req.body.passportNumber || '').trim(),
+    agencyId: String(req.body.agencyId || '').trim(),
+    entryDate: String(req.body.entryDate || todayInputValue()),
+    attend: String(req.body.attend || 'PENDING').toUpperCase(),
+  };
+
+  const returnToList = String(req.body.returnTo || '') === 'list';
+  const fail = (message) => {
+    req.session.formData = payload;
+    res.flash('error', message);
+    return res.redirect(
+      returnToList ? `/app/workers?edit=${id}` : `/app/workers/${id}?edit=1`
+    );
+  };
+
+  if (!payload.name || !payload.passportNumber || !payload.agencyId) {
+    return fail('Name, passport and agency are required');
+  }
+  if (!['PENDING', 'YES', 'NO'].includes(payload.attend)) {
+    return fail('Invalid attend value');
+  }
+
+  const worker = await Worker.findOne({
+    where: { id, hospitalId: req.user.hospitalId },
+  });
+  if (!worker) throw notFound('Worker not found');
+
+  const agency = await Agency.findOne({
+    where: {
+      id: payload.agencyId,
+      [Op.and]: [
+        { [Op.or]: [{ hospitalId: req.user.hospitalId }, { hospitalId: null }] },
+        { [Op.or]: [{ status: 'ACTIVE' }, { id: worker.agencyId }] },
+      ],
+    },
+  });
+  if (!agency) return fail('Agency not found for this hospital');
+
+  if (!agency.hospitalId) {
+    await agency.update({ hospitalId: req.user.hospitalId });
+  }
+
+  const lookup = passportLookupHash(payload.passportNumber);
+  const duplicate = await Worker.findOne({
+    where: {
+      hospitalId: req.user.hospitalId,
+      passportLookupHash: lookup,
+      id: { [Op.ne]: worker.id },
+    },
+  });
+  if (duplicate) return fail('Another worker with this passport already exists');
+
+  const entryDate = parseDayStart(payload.entryDate) || new Date();
+
+  await worker.update({
+    name: payload.name,
+    agencyId: payload.agencyId,
+    entryDate: entryDate.toISOString().slice(0, 10),
+    attend: payload.attend,
+    passportEncrypted: encryptPassport(payload.passportNumber),
+    passportLookupHash: lookup,
+  });
+
+  await writeAudit({
+    userId: req.user.id,
+    action: 'WORKER_UPDATED',
+    entityType: 'worker',
+    entityId: worker.id,
+    metadata: {
+      hospitalId: req.user.hospitalId,
+      agencyId: payload.agencyId,
+      workerCode: worker.workerCode,
+    },
+    ipAddress: req.ip,
+  });
+
+  res.flash('success', 'Worker updated');
+  return res.redirect(`/app/workers/${worker.id}`);
+}
+
+export async function remove(req, res) {
+  if (!req.user.hospitalId) throw forbidden('Hospital context required');
+
+  const id = String(req.params.id || '').trim();
+  const worker = await Worker.findOne({
+    where: { id, hospitalId: req.user.hospitalId },
+    include: [{ model: MedicalReport, as: 'reports' }],
+  });
+  if (!worker) throw notFound('Worker not found');
+
+  const reportIds = (worker.reports || []).map((r) => r.id);
+  const filePaths = (worker.reports || []).map((r) => r.filePath);
+
+  await sequelize.transaction(async (t) => {
+    if (reportIds.length) {
+      await ReportStatusHistory.destroy({ where: { reportId: reportIds }, transaction: t });
+      await MedicalReport.destroy({ where: { id: reportIds }, transaction: t });
+    }
+    await PublicReportAccessToken.destroy({ where: { workerId: worker.id }, transaction: t });
+    await worker.destroy({ transaction: t });
+  });
+
+  for (const filePath of filePaths) {
+    fs.unlink(filePath, () => {});
+  }
+
+  await writeAudit({
+    userId: req.user.id,
+    action: 'WORKER_DELETED',
+    entityType: 'worker',
+    entityId: id,
+    metadata: {
+      hospitalId: req.user.hospitalId,
+      workerCode: worker.workerCode,
+      name: worker.name,
+      reportsRemoved: reportIds.length,
+    },
+    ipAddress: req.ip,
+  });
+
+  res.flash('success', 'Worker deleted');
+  return res.redirect('/app/workers');
+}
+
 export async function show(req, res) {
   if (!req.user.hospitalId) throw forbidden('Hospital context required');
 
@@ -231,15 +390,30 @@ export async function show(req, res) {
   if (!worker) throw notFound('Worker not found');
 
   const passport = decryptPassport(worker.passportEncrypted);
+  const agencies = await loadAgencies(req.user.hospitalId, worker.agencyId);
+  const showEdit = req.query.edit === '1' || Boolean(req.session.formData);
+  const editReportId = String(req.query.editReport || '').trim() || null;
 
   res.render('pages/hospital/worker-detail', {
     title: worker.name,
     layout: 'layouts/app',
+    agencies,
+    showEdit,
+    editReportId,
+    form: req.session.formData || {
+      name: worker.name,
+      passportNumber: passport,
+      agencyId: worker.agencyId,
+      entryDate: String(worker.entryDate).slice(0, 10),
+      attend: worker.attend,
+    },
     worker: {
       id: worker.id,
       workerCode: worker.workerCode,
       name: worker.name,
+      agencyId: worker.agencyId,
       entryDate: formatDate(worker.entryDate),
+      entryDateInput: String(worker.entryDate).slice(0, 10),
       attend: worker.attend,
       attendLabel: attendLabel(worker.attend),
       passportNumber: passport,
@@ -257,6 +431,7 @@ export async function show(req, res) {
       })),
     },
   });
+  delete req.session.formData;
 }
 
 export async function updateAttend(req, res) {

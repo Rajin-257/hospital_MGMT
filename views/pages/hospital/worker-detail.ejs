@@ -4,9 +4,59 @@
       <h1><%= worker.name %></h1>
       <p><%= worker.workerCode %> · <%= worker.agencyName %></p>
     </div>
-    <a class="btn btn-secondary" href="/app/workers">Back</a>
+    <div class="row-actions">
+      <a class="btn btn-secondary" href="/app/workers/<%= worker.id %>?edit=1">Edit</a>
+      <form method="post" action="/app/workers/<%= worker.id %>/delete" onsubmit="return confirm('Delete worker <%= worker.name %> and all related reports?');">
+        <%- include('../../partials/csrf') %>
+        <button class="btn btn-danger" type="submit">Delete</button>
+      </form>
+      <a class="btn btn-secondary" href="/app/workers">Back</a>
+    </div>
   </div>
   <%- include('../../partials/flash') %>
+
+  <% if (showEdit) { %>
+    <div class="modal-card mb-4" style="max-width:36rem;">
+      <h2>Edit worker</h2>
+      <p class="subtitle">Update registration details</p>
+      <form class="form-grid cols-2" method="post" action="/app/workers/<%= worker.id %>/update">
+        <%- include('../../partials/csrf') %>
+        <div class="field">
+          <label>Name</label>
+          <input class="input" name="name" value="<%= form.name || '' %>" required />
+        </div>
+        <div class="field">
+          <label>Passport Number</label>
+          <input class="input" name="passportNumber" value="<%= form.passportNumber || '' %>" required />
+        </div>
+        <div class="field">
+          <label>Agency</label>
+          <select class="select" name="agencyId" required>
+            <option value="">Select agency</option>
+            <% agencies.forEach(function(a) { %>
+              <option value="<%= a.id %>" <%= form.agencyId === a.id ? 'selected' : '' %>><%= a.name %></option>
+            <% }) %>
+          </select>
+        </div>
+        <div class="field">
+          <label>Entry Date</label>
+          <input class="input" type="date" name="entryDate" value="<%= form.entryDate || '' %>" required />
+        </div>
+        <div class="field">
+          <label>Attend</label>
+          <select class="select" name="attend">
+            <option value="PENDING" <%= form.attend === 'PENDING' ? 'selected' : '' %>>Pending</option>
+            <option value="YES" <%= form.attend === 'YES' ? 'selected' : '' %>>Yes</option>
+            <option value="NO" <%= form.attend === 'NO' ? 'selected' : '' %>>No</option>
+          </select>
+        </div>
+        <div class="form-actions">
+          <a class="btn btn-secondary" href="/app/workers/<%= worker.id %>">Cancel</a>
+          <button class="btn btn-brand" type="submit">Update</button>
+        </div>
+      </form>
+    </div>
+  <% } %>
 
   <div class="panel" style="max-width:36rem;">
     <dl class="detail-grid">
@@ -73,7 +123,7 @@
               <th>File</th>
               <th>Details</th>
               <th>Uploaded</th>
-              <th></th>
+              <th>Actions</th>
             </tr>
           </thead>
           <tbody>
@@ -83,8 +133,50 @@
                 <td><%= r.originalFilename %></td>
                 <td><%= r.details || '—' %></td>
                 <td><%= r.uploadedAt %></td>
-                <td><a class="link" href="/app/reports/<%= r.id %>/file" target="_blank">View</a></td>
+                <td>
+                  <div class="row-actions">
+                    <a class="link" href="/app/reports/<%= r.id %>/file" target="_blank">View</a>
+                    <a class="link" href="/app/workers/<%= worker.id %>?editReport=<%= r.id %>">Edit</a>
+                    <form method="post" action="/app/reports/<%= r.id %>/delete" onsubmit="return confirm('Delete this report?');">
+                      <%- include('../../partials/csrf') %>
+                      <button class="btn-danger-ghost" type="submit">Delete</button>
+                    </form>
+                  </div>
+                </td>
               </tr>
+              <% if (editReportId === r.id) { %>
+                <tr>
+                  <td colspan="5">
+                    <div class="modal-card" style="margin:0.5rem 0;box-shadow:none;">
+                      <h2 style="font-size:1.05rem;">Edit report</h2>
+                      <form class="form-grid cols-2" method="post" action="/app/reports/<%= r.id %>/update">
+                        <%- include('../../partials/csrf') %>
+                        <div class="field">
+                          <label>Status</label>
+                          <select class="select" name="status">
+                            <option value="PENDING" <%= r.status === 'PENDING' ? 'selected' : '' %>>Pending</option>
+                            <option value="FIT" <%= r.status === 'FIT' ? 'selected' : '' %>>Fit</option>
+                            <option value="UNFIT" <%= r.status === 'UNFIT' ? 'selected' : '' %>>Unfit</option>
+                            <option value="FAILED_UP" <%= r.status === 'FAILED_UP' ? 'selected' : '' %>>Held Up</option>
+                          </select>
+                        </div>
+                        <div class="field">
+                          <label>Change reason</label>
+                          <input class="input" name="changeReason" placeholder="Optional" />
+                        </div>
+                        <div class="field" style="grid-column:1 / -1;">
+                          <label>Details</label>
+                          <textarea class="textarea" name="details"><%= r.details || '' %></textarea>
+                        </div>
+                        <div class="form-actions">
+                          <a class="btn btn-secondary" href="/app/workers/<%= worker.id %>">Cancel</a>
+                          <button class="btn btn-brand" type="submit">Update report</button>
+                        </div>
+                      </form>
+                    </div>
+                  </td>
+                </tr>
+              <% } %>
             <% }) %>
           </tbody>
         </table>
