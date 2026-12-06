@@ -59,6 +59,7 @@
               <th>Passport</th>
               <th>Hospital</th>
               <th>Status</th>
+              <th>Details</th>
               <th></th>
             </tr>
           </thead>
@@ -79,6 +80,9 @@
                   <% } else { %>
                     <span class="badge <%= String(row.status || '').toLowerCase() %>"><%= row.statusLabel %></span>
                   <% } %>
+                </td>
+                <td style="max-width:20rem;white-space:pre-wrap;word-break:break-word;">
+                  <% if (row.details) { %><%= row.details %><% } else { %><span class="muted">—</span><% } %>
                 </td>
                 <td>
                   <% if (row.reportId && row.hasFile) { %>
