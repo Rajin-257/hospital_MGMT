@@ -76,7 +76,7 @@ export async function lookupReport(req, res) {
     const passport = decryptPassport(w.passportEncrypted);
     const report = w.reports?.[0] || null;
     let accessToken = null;
-    if (report) {
+    if (report && report.filePath) {
       accessToken = randomToken(24);
       await PublicReportAccessToken.create({
         workerId: w.id,
@@ -140,7 +140,7 @@ export async function viewPublicFile(req, res) {
   }
 
   const report = row.worker?.reports?.[0];
-  if (!report) throw notFound('No report found');
+  if (!report || !report.filePath) throw notFound('No report found');
 
   const absolute = path.resolve(report.filePath);
   if (!fs.existsSync(absolute)) throw notFound('Report file missing');

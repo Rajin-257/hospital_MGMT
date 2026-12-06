@@ -25,8 +25,14 @@ import {
   statusLabel,
   attendLabel,
 } from '../utils/dates.js';
-import { fileTypeFromFile } from 'file-type';
 import { AppError } from '../utils/errors.js';
+import {
+  REPORT_STATUSES,
+  discardUpload,
+  removeStoredFile,
+  isPdfUpload,
+  fileColumns,
+} from '../utils/reportFiles.js';
 
 async function nextWorkerCode(hospitalId, transaction) {
   // Use highest existing number (not count) so deletions never cause collisions
@@ -372,7 +378,7 @@ export async function remove(req, res) {
   });
 
   for (const filePath of filePaths) {
-    fs.unlink(filePath, () => {});
+    removeStoredFile(filePath);
   }
 
   await writeAudit({
@@ -448,6 +454,7 @@ export async function show(req, res) {
         statusLabel: statusLabel(r.status),
         details: r.details,
         originalFilename: r.originalFilename,
+        hasFile: Boolean(r.filePath),
         uploadedAt: formatDateTime(r.uploadedAt),
         fileSize: r.fileSize,
       })),
@@ -487,84 +494,135 @@ export async function updateAttend(req, res) {
 
 export async function uploadReport(req, res) {
   if (!req.user.hospitalId) throw forbidden('Hospital context required');
-  if (!req.file) {
-    res.flash('error', 'PDF report is required');
-    return res.redirect(`/app/workers/${req.params.id}`);
+  const back = `/app/workers/${req.params.id}`;
+  const file = req.file || null;
+
+  // Every field is optional and independent: PDF, status and details can be
+  // submitted alone or together. Omitted fields are left unchanged.
+  const statusInput = String(req.body.status || '').trim().toUpperCase();
+  const detailsInput = String(req.body.details || '').trim();
+
+  if (!file && !statusInput && !detailsInput) {
+    res.flash('error', 'Choose a PDF, a status, or enter details');
+    return res.redirect(back);
   }
 
-  try {
-    const detected = await fileTypeFromFile(req.file.path);
-    if (!detected || detected.mime !== 'application/pdf') {
-      fs.unlink(req.file.path, () => {});
-      res.flash('error', 'Invalid PDF file content');
-      return res.redirect(`/app/workers/${req.params.id}`);
+  if (statusInput && !REPORT_STATUSES.includes(statusInput)) {
+    discardUpload(file);
+    throw new AppError('Invalid status', 400, 'INVALID_STATUS');
+  }
+
+  if (file) {
+    try {
+      if (!(await isPdfUpload(file))) {
+        discardUpload(file);
+        res.flash('error', 'Invalid PDF file content');
+        return res.redirect(back);
+      }
+    } catch (err) {
+      discardUpload(file);
+      throw err;
     }
-  } catch (err) {
-    fs.unlink(req.file.path, () => {});
-    throw err;
   }
 
   const worker = await Worker.findOne({
     where: { id: req.params.id, hospitalId: req.user.hospitalId },
   });
   if (!worker) {
-    fs.unlink(req.file.path, () => {});
+    discardUpload(file);
     throw notFound('Worker not found');
   }
 
-  const status = String(req.body.status || 'PENDING').toUpperCase();
-  if (!['PENDING', 'FIT', 'UNFIT', 'FAILED_UP'].includes(status)) {
-    fs.unlink(req.file.path, () => {});
-    throw new AppError('Invalid status', 400, 'INVALID_STATUS');
-  }
+  // Work on the worker's latest report so a status-only update and a
+  // PDF-only upload end up on the same record.
+  const latest = await MedicalReport.findOne({
+    where: { workerId: worker.id, hospitalId: req.user.hospitalId },
+    order: [['uploaded_at', 'DESC']],
+  });
 
-  const details = String(req.body.details || '').trim() || null;
+  let oldFilePath = null;
+  let report;
+  let message;
 
   try {
-    const report = await sequelize.transaction(async (t) => {
-      const created = await MedicalReport.create(
-        {
-          workerId: worker.id,
-          hospitalId: req.user.hospitalId,
-          filePath: req.file.path,
-          originalFilename: req.file.originalname,
-          mimeType: 'application/pdf',
-          fileSize: req.file.size,
-          details,
-          status,
+    report = await sequelize.transaction(async (t) => {
+      if (!latest) {
+        const status = statusInput || 'PENDING';
+        const created = await MedicalReport.create(
+          {
+            workerId: worker.id,
+            hospitalId: req.user.hospitalId,
+            ...(file ? fileColumns(file) : {}),
+            details: detailsInput || null,
+            status,
+            uploadedById: req.user.id,
+          },
+          { transaction: t }
+        );
+        await ReportStatusHistory.create(
+          {
+            reportId: created.id,
+            previousStatus: null,
+            newStatus: status,
+            changedById: req.user.id,
+            changeReason: file ? 'Initial upload' : 'Status set without file',
+          },
+          { transaction: t }
+        );
+        message = file ? 'Report uploaded' : 'Report saved';
+        return created;
+      }
+
+      const changes = {};
+      if (file) {
+        oldFilePath = latest.filePath;
+        Object.assign(changes, fileColumns(file), {
+          uploadedAt: new Date(),
           uploadedById: req.user.id,
-        },
-        { transaction: t }
-      );
+        });
+      }
+      if (detailsInput) changes.details = detailsInput;
+      const statusChanged = statusInput && statusInput !== latest.status;
+      if (statusChanged) changes.status = statusInput;
 
-      await ReportStatusHistory.create(
-        {
-          reportId: created.id,
-          previousStatus: null,
-          newStatus: status,
-          changedById: req.user.id,
-          changeReason: 'Initial upload',
-        },
-        { transaction: t }
-      );
-
-      return created;
+      const previousStatus = latest.status;
+      await latest.update(changes, { transaction: t });
+      if (statusChanged) {
+        await ReportStatusHistory.create(
+          {
+            reportId: latest.id,
+            previousStatus,
+            newStatus: statusInput,
+            changedById: req.user.id,
+            changeReason: 'Status updated',
+          },
+          { transaction: t }
+        );
+      }
+      message = file ? 'PDF uploaded' : 'Report updated';
+      return latest;
     });
-
-    await writeAudit({
-      userId: req.user.id,
-      action: 'REPORT_UPLOADED',
-      entityType: 'medical_report',
-      entityId: report.id,
-      metadata: { workerId: worker.id, status },
-      ipAddress: req.ip,
-    });
-
-    res.flash('success', 'Report uploaded');
-    return res.redirect(`/app/workers/${worker.id}`);
   } catch (err) {
-    fs.unlink(req.file.path, () => {});
+    discardUpload(file);
     throw err;
   }
+
+  if (file && oldFilePath) removeStoredFile(oldFilePath);
+
+  await writeAudit({
+    userId: req.user.id,
+    action: latest ? 'REPORT_UPDATED' : 'REPORT_UPLOADED',
+    entityType: 'medical_report',
+    entityId: report.id,
+    metadata: {
+      workerId: worker.id,
+      status: report.status,
+      fileUploaded: Boolean(file),
+    },
+    ipAddress: req.ip,
+  });
+
+  res.flash('success', message);
+  return res.redirect(`/app/workers/${worker.id}`);
 }
 

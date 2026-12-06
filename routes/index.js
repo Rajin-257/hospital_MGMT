@@ -157,6 +157,7 @@ router.post(
   '/app/reports/:id/update',
   requireAuth,
   requireRoles('HOSPITAL'),
+  reportUpload.single('report'),
   asyncHandler(reports.updateReport)
 );
 router.post(

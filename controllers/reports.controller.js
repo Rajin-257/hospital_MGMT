@@ -13,6 +13,13 @@ import { decryptPassport, passportLookupHash } from '../config/security.js';
 import { forbidden, notFound, AppError } from '../utils/errors.js';
 import { writeAudit } from '../utils/audit.js';
 import {
+  REPORT_STATUSES,
+  discardUpload,
+  removeStoredFile,
+  isPdfUpload,
+  fileColumns,
+} from '../utils/reportFiles.js';
+import {
   parseDayEnd,
   parseDayStart,
   formatDate,
@@ -34,6 +41,7 @@ function mapRow(worker, index) {
     statusLabel: statusLabel(report?.status),
     details: report?.details || null,
     originalFilename: report?.originalFilename || null,
+    hasFile: Boolean(report?.filePath),
     uploadedAt: formatDateTime(report?.uploadedAt),
     workerCode: worker.workerCode,
     workerName: worker.name,
@@ -180,19 +188,55 @@ async function loadHospitalReport(req) {
 }
 
 export async function updateReport(req, res) {
-  const report = await loadHospitalReport(req);
-  const status = String(req.body.status || '').toUpperCase();
-  const details = String(req.body.details || '').trim() || null;
+  const file = req.file || null;
+  let report;
+  try {
+    report = await loadHospitalReport(req);
+  } catch (err) {
+    discardUpload(file);
+    throw err;
+  }
+
+  // All fields are optional and independent. A blank status keeps the
+  // current one; a PDF can be replaced without touching status or details.
+  const statusInput = String(req.body.status || '').trim().toUpperCase();
+  const status = statusInput || report.status;
+  const details = String(req.body.details ?? '').trim() || null;
   const changeReason = String(req.body.changeReason || '').trim() || 'Manual update';
 
-  if (!['PENDING', 'FIT', 'UNFIT', 'FAILED_UP'].includes(status)) {
+  if (!REPORT_STATUSES.includes(status)) {
+    discardUpload(file);
     throw new AppError('Invalid status', 400, 'INVALID_STATUS');
   }
 
-  const previousStatus = report.status;
+  if (file) {
+    try {
+      if (!(await isPdfUpload(file))) {
+        discardUpload(file);
+        res.flash('error', 'Invalid PDF file content');
+        return res.redirect(`/app/workers/${report.workerId}?editReport=${report.id}`);
+      }
+    } catch (err) {
+      discardUpload(file);
+      throw err;
+    }
+  }
 
+  const previousStatus = report.status;
+  const oldFilePath = file ? report.filePath : null;
+
+  try {
   await sequelize.transaction(async (t) => {
-    await report.update({ status, details }, { transaction: t });
+    await report.update(
+      {
+        status,
+        details,
+        ...(file
+          ? { ...fileColumns(file), uploadedAt: new Date(), uploadedById: req.user.id }
+          : {}),
+      },
+      { transaction: t }
+    );
     if (previousStatus !== status) {
       await ReportStatusHistory.create(
         {
@@ -206,13 +250,24 @@ export async function updateReport(req, res) {
       );
     }
   });
+  } catch (err) {
+    discardUpload(file);
+    throw err;
+  }
+
+  if (file) removeStoredFile(oldFilePath);
 
   await writeAudit({
     userId: req.user.id,
     action: 'REPORT_UPDATED',
     entityType: 'medical_report',
     entityId: report.id,
-    metadata: { previousStatus, status, workerId: report.workerId },
+    metadata: {
+      previousStatus,
+      status,
+      workerId: report.workerId,
+      fileUploaded: Boolean(file),
+    },
     ipAddress: req.ip,
   });
 
@@ -230,7 +285,7 @@ export async function deleteReport(req, res) {
     await report.destroy({ transaction: t });
   });
 
-  fs.unlink(filePath, () => {});
+  removeStoredFile(filePath);
 
   await writeAudit({
     userId: req.user.id,
@@ -262,6 +317,7 @@ export async function downloadFile(req, res) {
     throw forbidden();
   }
 
+  if (!report.filePath) throw notFound('No PDF attached to this report');
   const absolute = path.resolve(report.filePath);
   if (!fs.existsSync(absolute)) throw notFound('Report file missing');
 

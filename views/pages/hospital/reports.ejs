@@ -90,7 +90,7 @@
                   <% } %>
                 </td>
                 <td>
-                  <% if (row.reportId) { %>
+                  <% if (row.reportId && row.hasFile) { %>
                     <a class="link" href="/app/reports/<%= row.reportId %>/file" target="_blank">View</a>
                   <% } else { %>
                     <span class="muted">—</span>

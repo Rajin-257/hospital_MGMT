@@ -86,16 +86,17 @@
 
   <div class="modal-card" style="max-width:36rem;">
     <h2>Upload report</h2>
-    <p class="subtitle">PDF only</p>
+    <p class="subtitle">All fields are optional. Fill only what you want to change: PDF, status or details can each be saved alone.</p>
     <form class="stack" method="post" action="/app/workers/<%= worker.id %>/reports?_csrf=<%= csrfToken %>" enctype="multipart/form-data">
       <%- include('../../partials/csrf') %>
       <div class="field">
-        <label>PDF File</label>
-        <input class="input" type="file" name="report" accept="application/pdf,.pdf" required />
+        <label>PDF File (optional)</label>
+        <input class="input" type="file" name="report" accept="application/pdf,.pdf" />
       </div>
       <div class="field">
-        <label>Status</label>
+        <label>Status (optional)</label>
         <select class="select" name="status">
+          <option value="">— No change —</option>
           <option value="PENDING">Pending</option>
           <option value="FIT">Fit</option>
           <option value="UNFIT">Unfit</option>
@@ -103,10 +104,10 @@
         </select>
       </div>
       <div class="field">
-        <label>Details</label>
+        <label>Details (optional)</label>
         <textarea class="textarea" name="details"></textarea>
       </div>
-      <button class="btn btn-brand" type="submit">Upload</button>
+      <button class="btn btn-brand" type="submit">Save</button>
     </form>
   </div>
 
@@ -130,12 +131,14 @@
             <% worker.reports.forEach(function(r) { %>
               <tr>
                 <td><span class="badge <%= String(r.status).toLowerCase() %>"><%= r.statusLabel %></span></td>
-                <td><%= r.originalFilename %></td>
+                <td><%= r.originalFilename || 'No PDF' %></td>
                 <td><%= r.details || '—' %></td>
                 <td><%= r.uploadedAt %></td>
                 <td>
                   <div class="row-actions">
-                    <a class="link" href="/app/reports/<%= r.id %>/file" target="_blank">View</a>
+                    <% if (r.hasFile) { %>
+                      <a class="link" href="/app/reports/<%= r.id %>/file" target="_blank">View</a>
+                    <% } %>
                     <a class="link" href="/app/workers/<%= worker.id %>?editReport=<%= r.id %>">Edit</a>
                     <form method="post" action="/app/reports/<%= r.id %>/delete" onsubmit="return confirm('Delete this report?');">
                       <%- include('../../partials/csrf') %>
@@ -149,8 +152,12 @@
                   <td colspan="5">
                     <div class="modal-card" style="margin:0.5rem 0;box-shadow:none;">
                       <h2 style="font-size:1.05rem;">Edit report</h2>
-                      <form class="form-grid cols-2" method="post" action="/app/reports/<%= r.id %>/update">
+                      <form class="form-grid cols-2" method="post" action="/app/reports/<%= r.id %>/update?_csrf=<%= csrfToken %>" enctype="multipart/form-data">
                         <%- include('../../partials/csrf') %>
+                        <div class="field" style="grid-column:1 / -1;">
+                          <label>Replace PDF (optional)<%= r.hasFile ? ' — current: ' + r.originalFilename : '' %></label>
+                          <input class="input" type="file" name="report" accept="application/pdf,.pdf" />
+                        </div>
                         <div class="field">
                           <label>Status</label>
                           <select class="select" name="status">
