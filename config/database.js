@@ -7,6 +7,10 @@ export const sequelize = new Sequelize(env.db.name, env.db.user, env.db.password
   port: env.db.port,
   dialect: 'mysql',
   logging: false,
+  dialectOptions: {
+    ...(env.db.allowPublicKeyRetrieval ? { allowPublicKeyRetrieval: true } : {}),
+    ...(env.db.ssl ? { ssl: { rejectUnauthorized: true } } : {}),
+  },
   define: {
     underscored: true,
     timestamps: true,

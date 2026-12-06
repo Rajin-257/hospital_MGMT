@@ -19,6 +19,9 @@ const db = {
   name: process.env.DB_NAME || 'medical_report_system',
   user: process.env.DB_USER || 'root',
   password: process.env.DB_PASSWORD || '',
+  // Local dev only: lets mysql2 fetch the RSA key for caching_sha2_password without TLS.
+  allowPublicKeyRetrieval: process.env.DB_ALLOW_PUBLIC_KEY === 'true',
+  ssl: process.env.DB_SSL === 'true',
 };
 
 const databaseUrl = `mysql://${encodeURIComponent(db.user)}:${encodeURIComponent(db.password)}@${db.host}:${db.port}/${db.name}`;

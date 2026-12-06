@@ -29,8 +29,19 @@ import { fileTypeFromFile } from 'file-type';
 import { AppError } from '../utils/errors.js';
 
 async function nextWorkerCode(hospitalId, transaction) {
-  const count = await Worker.count({ where: { hospitalId }, transaction });
-  return `W${String(count + 1).padStart(5, '0')}`;
+  // Use highest existing number (not count) so deletions never cause collisions
+  const rows = await Worker.findAll({
+    where: { hospitalId },
+    attributes: ['workerCode'],
+    transaction,
+    paranoid: false,
+  });
+  let max = 0;
+  for (const r of rows) {
+    const m = /^W(\d+)$/.exec(r.workerCode || '');
+    if (m) max = Math.max(max, parseInt(m[1], 10));
+  }
+  return `W${String(max + 1).padStart(5, '0')}`;
 }
 
 async function loadAgencies(hospitalId, includeAgencyId = null) {
@@ -206,23 +217,34 @@ export async function create(req, res) {
 
   const entryDate = parseDayStart(payload.entryDate) || new Date();
 
-  const worker = await sequelize.transaction(async (t) => {
-    const workerCode = await nextWorkerCode(req.user.hospitalId, t);
-    return Worker.create(
-      {
-        name: payload.name,
-        hospitalId: req.user.hospitalId,
-        agencyId: payload.agencyId,
-        workerCode,
-        entryDate: entryDate.toISOString().slice(0, 10),
-        attend: 'PENDING',
-        passportEncrypted: encryptPassport(payload.passportNumber),
-        passportLookupHash: lookup,
-        createdById: req.user.id,
-      },
-      { transaction: t }
-    );
-  });
+  let worker;
+  for (let attempt = 0; attempt < 5 && !worker; attempt += 1) {
+    try {
+      worker = await sequelize.transaction(async (t) => {
+        const workerCode = await nextWorkerCode(req.user.hospitalId, t);
+        return Worker.create(
+          {
+            name: payload.name,
+            hospitalId: req.user.hospitalId,
+            agencyId: payload.agencyId,
+            workerCode,
+            entryDate: entryDate.toISOString().slice(0, 10),
+            attend: 'PENDING',
+            passportEncrypted: encryptPassport(payload.passportNumber),
+            passportLookupHash: lookup,
+            createdById: req.user.id,
+          },
+          { transaction: t }
+        );
+      });
+    } catch (err) {
+      if (err?.name === 'SequelizeUniqueConstraintError' && attempt < 4) continue;
+      if (err?.name === 'SequelizeUniqueConstraintError') {
+        return fail('Could not generate a unique worker code, please try again');
+      }
+      throw err;
+    }
+  }
 
   await writeAudit({
     userId: req.user.id,
